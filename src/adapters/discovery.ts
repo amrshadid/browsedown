@@ -18,6 +18,7 @@ import {
   isDependencyFolderByName,
   withoutDependencyFolders,
   type DiscoveryResult,
+  type Session,
 } from '../core';
 import { GitIgnore } from './gitIgnore';
 import { pathFlavor, resolveInRealRoot } from './scopedFile';
@@ -127,6 +128,29 @@ export async function discoverDocs(root: string, options: DocsOptions): Promise<
     files: [...new Set([...base.files, ...extra])],
     discovery: base.discovery,
     truncated,
+  };
+}
+
+/**
+ * A folder session's files: {@link discoverDocs} on its folder, or, for a preview
+ * of several folders (ADR 0010), each folder discovered as if opened alone (an
+ * ignored one walked with its own `.gitignore` files) and prefixed with its path.
+ */
+export async function discoverSession(
+  session: Session,
+  options: DocsOptions,
+): Promise<DiscoveryResult> {
+  const folders = session.folders;
+  if (folders === undefined) {
+    return discoverDocs(session.scopeRoot, options);
+  }
+  const results = await Promise.all(folders.map((folder) => discoverFolder(folder.real, options)));
+  return {
+    files: results.flatMap((result, i) =>
+      result.files.map((file) => `${folders[i]?.rel ?? ''}/${file}`),
+    ),
+    discovery: results.every((result) => result.discovery === 'git') ? 'git' : 'walk',
+    truncated: results.some((result) => result.truncated),
   };
 }
 

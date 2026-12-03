@@ -28,6 +28,7 @@ export {
   withoutDependencyFolders,
   type FolderContext,
 } from './dependencyFolders';
+export { isInFolders, movedCandidates, type SessionFolder } from './folders';
 export { IgnoreRules } from './ignoreWalk';
 export { resolveLink, type LinkTarget } from './links';
 export { renderMermaidFrame } from './mermaidFrame';

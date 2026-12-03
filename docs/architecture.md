@@ -13,6 +13,7 @@ src/
 │   ├── links.ts          Resolve links relative to their document
 │   ├── routes.ts         /s/<token>/… URLs, parsed from the raw request
 │   ├── sessions.ts       In-memory preview sessions
+│   ├── folders.ts        Several folders in one preview: which paths they cover
 │   ├── tree.ts           Paths → sidebar tree
 │   ├── ignoreWalk.ts     .gitignore rules inside an opened ignored folder
 │   ├── dependencyFolders.ts  Packages, environments and build output, for every stack
@@ -30,6 +31,7 @@ src/
 │   ├── walker.ts         Folder walk for ignored folders and non-git folders
 │   ├── docsView.ts       The Browsedown sidebar: the workspace's docs, Open all
 │   ├── hidden.ts         Folders and files hidden in Browsedown (per workspace)
+│   ├── folders.ts        Several folders in one preview: the base, adding a folder
 │   └── command.ts        The Explorer command: selection → session → URL
 ├── client/
 │   ├── sidebar.ts        Tiny browser script: panels, theme, outline highlight
@@ -107,6 +109,12 @@ page (strict CSP + frame-src 'self') ── postMessage(source, theme) ──►
   each topmost ignored folder is then discovered as if it were opened explicitly
   (dependency folders are never entered). The sidebar keeps one preview session per
   workspace folder, fed from its own scan, so **Open all** and clicking a doc share one tree.
+- **Several folders in one preview:** each folder is discovered as if it were opened alone
+  and its files are prefixed with its path under the folders' common base. URLs are relative
+  to that base, so links between the folders work, but only the folders themselves are
+  served: the server checks the request path names one of them (before looking at the disk)
+  and that its real path is inside one of them. Adding a folder may move the base up; the
+  session keeps the old base as a prefix, so an old URL redirects to its new place.
 
 ## Why these choices
 
