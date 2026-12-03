@@ -13,7 +13,8 @@ import { tmpdir } from 'node:os';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { discoverFolder } from '../../src/adapters/discovery';
+import { discoverFolder, discoverSession } from '../../src/adapters/discovery';
+import { addFolder, layoutFolders } from '../../src/adapters/folders';
 import { isStrictlyInside, pathFlavor, resolveRequestPath } from '../../src/adapters/scopedFile';
 import { newToken, PreviewServer, tokensEqual } from '../../src/adapters/server';
 import {
@@ -46,6 +47,12 @@ const logs: string[] = [];
 /** What the reader hid in Browsedown (ADR 0009): a folder and a single file, as real paths. */
 let hiddenPaths: string[] = [];
 let aliasCreated = false;
+/** Several folders in one preview (ADR 0010): `docs/` and `notes/` chosen, `src/` beside them. */
+let multiBase: string;
+let multi: Session;
+/** A preview of `docs/` alone that `notes/` was added to: its base moved up. */
+let moved: Session;
+let outLinkCreated = false;
 const isHidden = (real: string): boolean =>
   hiddenPaths.some((h) => h === real || isStrictlyInside(h, real, process.platform));
 
@@ -158,6 +165,40 @@ beforeAll(async () => {
     truncated: false,
   });
   sessions.add(session);
+
+  multiBase = realpathSync.native(mkdtempSync(join(tmpdir(), 'browsedown-multi-')));
+  const put = (rel: string, content: string): void => {
+    const target = join(multiBase, ...rel.split('/'));
+    mkdirSync(join(target, '..'), { recursive: true });
+    writeFileSync(target, content);
+  };
+  put('docs/README.md', '# Docs\n');
+  put(
+    'docs/intro.md',
+    '# Intro\n\n[plan](../notes/plan.md) [secret](../src/secret.md) [up](../../x.md)\n',
+  );
+  put('notes/plan.md', '# Plan\n');
+  put('notes/private/todo.md', '# Private todo\n\nDo not serve.\n');
+  put('src/secret.md', '# Secret source\n');
+  try {
+    symlinkSync(join(multiBase, 'src', 'secret.md'), join(multiBase, 'docs', 'out.md'));
+    outLinkCreated = true;
+  } catch {
+    outLinkCreated = false; // Windows without symlink rights.
+  }
+  hiddenPaths.push(realpathSync.native(join(multiBase, 'notes', 'private')));
+  const layout = layoutFolders([join(multiBase, 'docs'), join(multiBase, 'notes')]);
+  multi = { ...session, token: newToken(), scopeRoot: multiBase, scopeName: 'multi' };
+  if (layout?.folders !== undefined) {
+    multi.folders = layout.folders;
+  }
+  applyDiscovery(multi, await discoverSession(multi, { trusted: false, includeIgnored: false }));
+  sessions.add(multi);
+  moved = { ...session, token: newToken(), scopeRoot: join(multiBase, 'docs'), scopeName: 'docs' };
+  addFolder(moved, join(multiBase, 'notes'));
+  applyDiscovery(moved, await discoverSession(moved, { trusted: false, includeIgnored: false }));
+  sessions.add(moved);
+
   server = new PreviewServer({
     sessions,
     assetsDir: assets,
@@ -172,6 +213,7 @@ afterAll(async () => {
   await server.close();
   repo.cleanup();
   rmSync(assets, { recursive: true, force: true });
+  rmSync(multiBase, { recursive: true, force: true });
 });
 
 const SECURITY_HEADERS = {
@@ -615,6 +657,86 @@ const rows: Row[] = [
       expect(result.files.filter((f) => f.startsWith('private/'))).toEqual([]);
       expect(result.files).not.toContain('alias.md');
       expect(result.files).toContain('a.md');
+    },
+  },
+  {
+    area: 'folders',
+    control: 'a preview of several folders serves each chosen folder',
+    run: async () => {
+      for (const path of ['docs/intro.md', 'notes/plan.md']) {
+        expect((await request(`/s/${multi.token}/f/${path}`)).status, path).toBe(200);
+      }
+      expect(multi.files).toEqual(
+        expect.arrayContaining(['docs/README.md', 'docs/intro.md', 'notes/plan.md']),
+      );
+      expect(multi.files?.some((f) => f.startsWith('src/'))).toBe(false);
+      // It starts on the first folder's README, not on a README beside the folders.
+      const entry = await request(`/s/${multi.token}/`);
+      expect(entry.headers.location).toBe(`/s/${multi.token}/f/docs/README.md`);
+    },
+  },
+  {
+    area: 'folders',
+    control: 'a file beside the chosen folders is outside, and so is a missing one (no leak)',
+    run: async () => {
+      const real = await request(`/s/${multi.token}/f/src/secret.md`);
+      const absent = await request(`/s/${multi.token}/f/src/absent.md`);
+      for (const res of [real, absent]) {
+        expect(res.status).toBe(404);
+        expect(res.body).toContain('outside the folders you opened');
+        expect(res.body).not.toContain('Secret source');
+      }
+      expect((await request(`/s/${multi.token}/f/%2e%2e/x.md`)).status).toBe(404);
+    },
+  },
+  {
+    area: 'folders',
+    control: 'links between chosen folders work; links out of them are dead links',
+    run: async () => {
+      const page = await request(`/s/${multi.token}/f/docs/intro.md`);
+      expect(page.body).toContain(`href="/s/${multi.token}/f/notes/plan.md"`);
+      expect(page.body).not.toContain(`/f/src/secret.md`);
+      expect(page.body).toMatch(
+        /href="[^"]*__missing\?ref=\.\.%2Fsrc%2Fsecret\.md[^"]*why=outside/,
+      );
+    },
+  },
+  {
+    area: 'folders',
+    control: 'a symlink in a chosen folder that leads out of them is refused',
+    run: async () => {
+      if (!outLinkCreated) {
+        return; // No symlink rights (Windows): the rule is unit-tested in folders.test.ts.
+      }
+      const res = await request(`/s/${multi.token}/f/docs/out.md`);
+      expect(res.status).toBe(404);
+      expect(res.body).not.toContain('Secret source');
+      expect(multi.files).not.toContain('docs/out.md');
+    },
+  },
+  {
+    area: 'folders',
+    control: 'a hidden folder inside a chosen folder stays hidden',
+    run: async () => {
+      const res = await request(`/s/${multi.token}/f/notes/private/todo.md`);
+      expect(res.status).toBe(404);
+      expect(res.body).toContain('you hid in Browsedown');
+      expect(res.body).not.toContain('Do not serve');
+    },
+  },
+  {
+    area: 'folders',
+    control: 'after a folder is added, old URLs redirect to their new place, inside the folders',
+    run: async () => {
+      expect(moved.scopeRoot).toBe(multiBase);
+      const old = await request(`/s/${moved.token}/f/intro.md`);
+      expect(old.status).toBe(302);
+      expect(old.headers.location).toBe(`/s/${moved.token}/f/docs/intro.md`);
+      expect((await request(`/s/${moved.token}/f/notes/plan.md`)).status).toBe(200);
+      // An old-style path that leads nowhere in the folders isn't redirected.
+      const nowhere = await request(`/s/${moved.token}/f/secret.md`);
+      expect(nowhere.status).toBe(404);
+      expect(nowhere.body).not.toContain('Secret source');
     },
   },
   {

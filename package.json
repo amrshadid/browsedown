@@ -51,6 +51,11 @@
         "category": "Browsedown"
       },
       {
+        "command": "browsedown.addToPreview",
+        "title": "Add to Browsedown Preview",
+        "category": "Browsedown"
+      },
+      {
         "command": "browsedown.stopAll",
         "title": "Stop All Previews",
         "category": "Browsedown"
@@ -123,6 +128,11 @@
           "group": "navigation@90"
         },
         {
+          "command": "browsedown.addToPreview",
+          "when": "explorerResourceIsFolder && !isWeb && !remoteName",
+          "group": "navigation@90"
+        },
+        {
           "command": "browsedown.hide",
           "when": "(explorerResourceIsFolder || resourceExtname =~ /^\\.(md|markdown|ya?ml)$/i) && !isWeb && !remoteName",
           "group": "navigation@91"
@@ -131,6 +141,10 @@
       "commandPalette": [
         {
           "command": "browsedown.openInBrowser",
+          "when": "false"
+        },
+        {
+          "command": "browsedown.addToPreview",
           "when": "false"
         },
         {
@@ -230,6 +244,11 @@
           "command": "browsedown.openFolder",
           "when": "view == browsedown.docs && viewItem == browsedown.folder",
           "group": "navigation@1"
+        },
+        {
+          "command": "browsedown.addToPreview",
+          "when": "view == browsedown.docs && viewItem == browsedown.folder",
+          "group": "navigation@2"
         },
         {
           "command": "browsedown.openAll",

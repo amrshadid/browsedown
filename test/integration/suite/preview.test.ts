@@ -25,6 +25,8 @@ import {
  */
 interface BrowsedownApi {
   readonly createPreview: (target: vscode.Uri) => Promise<string>;
+  readonly createFoldersPreview: (targets: readonly vscode.Uri[]) => Promise<string>;
+  readonly addToPreview: (previewUrl: string, folder: vscode.Uri) => Promise<string>;
 }
 
 interface Page {
@@ -184,6 +186,47 @@ suite('previews over HTTP', () => {
     const entry = await api.createPreview(at('docs'));
     assert.equal((await get(`${entry.replace(/\/$/, '')}/f/deep/d.md`)).status, 200);
     assert.ok((await treeOf(entry)).files.includes('deep/d.md'));
+  });
+
+  test('several folders: docs/ and an ignored folder in one preview, nothing else', async () => {
+    const { normalFolder, ignoredFolder } = IGNORE_TABLE;
+    // Earlier tests add files to docs/: compare with what docs/ lists on its own now.
+    const docsAlone = (await treeOf(await api.createPreview(at(normalFolder.root)))).files;
+    const expected = [
+      ...docsAlone.map((f) => `${normalFolder.root}/${f}`),
+      ...ignoredFolder.listed,
+    ];
+    const entry = await api.createFoldersPreview([at(normalFolder.root), at(ignoredFolder.root)]);
+    const { files } = await treeOf(entry);
+    // The ignored folder is read as if opened alone: its own .gitignore applies.
+    assert.deepEqual(files, expected.sort());
+    const base = entry.replace(/\/$/, '');
+    assert.equal((await get(`${base}/f/${ignoredFolder.listed[0]}`)).status, 200);
+    // Beside the chosen folders: outside, even though the file exists.
+    const outside = await get(`${base}/f/scratch/s.md`);
+    assert.equal(outside.status, 404);
+    assert.ok(outside.body.includes('outside the folders you opened'));
+  });
+
+  test('Add to Browsedown Preview: a running docs/ preview gains an ignored folder', async () => {
+    const { normalFolder, ignoredFolder } = IGNORE_TABLE;
+    const entry = await api.createPreview(at(normalFolder.root));
+    const base = entry.replace(/\/$/, '');
+    const docsAlone = (await treeOf(entry)).files;
+    const firstDoc = 'a.md';
+    assert.ok(docsAlone.includes(firstDoc));
+    assert.equal(await api.addToPreview(entry, at(ignoredFolder.root)), 'added');
+    assert.equal(await api.addToPreview(entry, at(ignoredFolder.root)), 'already');
+    const { files } = await treeOf(entry);
+    const expected = [
+      ...docsAlone.map((f) => `${normalFolder.root}/${f}`),
+      ...ignoredFolder.listed,
+    ];
+    assert.deepEqual(files, expected.sort());
+    // The same tab keeps working: an old URL redirects to the file's new place.
+    const old = await get(`${base}/f/${firstDoc}`);
+    assert.equal(old.status, 302);
+    assert.equal(old.location, `${new URL(base).pathname}/f/${normalFolder.root}/${firstDoc}`);
   });
 
   test('Stop All Previews closes the server', async () => {

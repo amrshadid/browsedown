@@ -248,9 +248,20 @@ export function renderMissingBody(
   ref: string,
   reason: 'outside' | 'missing' | 'hidden',
   scopeName: string,
+  /** A preview of several folders (ADR 0010): their paths, for the "outside" text. */
+  folders?: readonly string[],
+  /** A folder can be added to this preview from VS Code (a right-click folder preview). */
+  canAdd = false,
 ): string {
+  const follow = canAdd
+    ? 'To follow it, right-click its folder in VS Code and choose <strong>Add to Browsedown Preview</strong>, then reload.'
+    : 'Open a folder that contains both files to follow it.';
+  const opened =
+    folders === undefined
+      ? `It points outside <strong>${escapeHtml(scopeName)}</strong>, the folder you opened, so it isn't shown. ${follow}`
+      : `It points outside the folders you opened (${folders.map((f) => `<strong>${escapeHtml(f)}</strong>`).join(', ')}), so it isn't shown. To follow it, right-click its folder in VS Code and choose <strong>Add to Browsedown Preview</strong>, then reload.`;
   const what = {
-    outside: `It points outside <strong>${escapeHtml(scopeName)}</strong>, the folder you opened, so it isn't shown. Open a folder that contains both files to follow it.`,
+    outside: opened,
     missing: `It points to a file that doesn't exist in <strong>${escapeHtml(scopeName)}</strong>, or that isn't one Browsedown shows.`,
     hidden: `It points to a file you hid in Browsedown, so it isn't shown. Unhide it from the Hidden section of the Browsedown view in VS Code to read it here.`,
   }[reason];

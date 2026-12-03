@@ -7,6 +7,8 @@
 You get a GitHub-style page, a sidebar tree scoped to exactly what you picked, and links,
 anchors and Back/Forward that just work. No config, and nothing is written to your repository.
 
+![Browsedown: docs/ opened in the browser, a diagram, a link to an ignored folder, then that folder added to the same view](media/demo/browsedown-demo.gif)
+
 ## Install
 
 Search for **Browsedown** in the VS Code Extensions view, or install it from the
@@ -48,6 +50,14 @@ the folder or file you chose. More in [docs/why.md](docs/why.md).
 | A folder      | A collapsible tree of its Markdown files (empty branches left out), starting at its `README.md` or a file index. |
 | Markdown file | That page, with working links to other files nearby. No tree.                                                    |
 | YAML file     | Syntax-highlighted source in the same layout.                                                                    |
+
+**Several folders in one view.** Select two or more folders in the Explorer (for example
+`docs/` and an agent's ignored `.notes/`) and choose **Open in Browser**: you get one view
+with both, and links between them work. Already reading `docs/`? Right-click another folder
+and choose **Add to Browsedown Preview**, then reload the tab: the folder joins the tree, and
+the page you were on keeps working. Each folder is listed as if you had opened it on its own,
+so an ignored folder shows its Markdown. Only the folders you picked are served, not the
+rest of the repository.
 
 Or use the **Browsedown** view in the Activity Bar (the book icon). It lists every Markdown
 file in your workspace, the way git sees them:
@@ -93,7 +103,8 @@ which one it is, never a silent error or the wrong file.
 
 | Command                           | Where                                                                |
 | --------------------------------- | -------------------------------------------------------------------- |
-| **Open in Browser**               | Right-click a folder, Markdown or YAML file                          |
+| **Open in Browser**               | Right-click a folder, Markdown or YAML file, or several folders      |
+| **Add to Browsedown Preview**     | Right-click a folder, in the Explorer or the Browsedown view         |
 | **Open in Browser** (editor)      | The title bar of an open Markdown file                               |
 | **Open All in Browser**           | The Browsedown view, or the Command Palette                          |
 | **Show / Hide Ignored Folders**   | The Browsedown view, or the Command Palette                          |
@@ -116,6 +127,7 @@ Automatic discovery follows git. Opening something yourself is an explicit choic
 | Open an ignored file, such as `drafts/notes.md`            | That file is rendered. Other listings are unchanged.                                                                   |
 | Open an ignored folder, such as `drafts/`                  | Its Markdown is listed. The rule that hides the folder itself is overridden; `.gitignore` files inside it still apply. |
 | Follow a link to an ignored Markdown or YAML file in scope | The linked file is rendered. It stays out of the tree.                                                                 |
+| Open several folders, or add one to a preview              | Each folder is listed as if you opened it alone, so an ignored folder shows its Markdown. Nothing else is served.      |
 | The Browsedown view                                        | The whole workspace, listed like opening its folder: ignored files stay out.                                           |
 | The Browsedown view with **Show Ignored Folders**          | Also the Markdown in ignored folders and files, each folder listed as if you opened it.                                |
 
@@ -159,7 +171,8 @@ So security is part of the design:
 - Requests with an unexpected `Host` header are refused, which blocks DNS rebinding.
 - It serves only what you opened. Paths are checked twice: once by their spelling (encoded
   `../` tricks and Windows path quirks included) and once on disk (symlinks out of the
-  folder are refused).
+  folder are refused). With several folders in one view, both checks require one of those
+  folders: the rest of the repository stays unserved.
 - Scripts in documents never run. HTML is sanitized, and a strict Content Security Policy
   allows only the extension's own small page script.
 - Mermaid diagrams are drawn in a sandboxed frame that can't reach the page, your files or
@@ -194,7 +207,8 @@ These are deliberate choices for now:
 - **GitHub Flavored Markdown and Mermaid only.** No math or MDX.
 - **Diagrams are images.** Text inside a diagram can't be selected or found with the
   browser's find, and Mermaid `click` links don't work. **Code** shows the source.
-- **No live reload.** Reload the page to see edits.
+- **No live reload.** Reload the page to see edits, or a folder you added.
+- A folder can't be removed from a preview yet: open a new one instead.
 - An ignored folder you open inherits no rules from outside it: only the `.gitignore` files
   inside it apply.
 - In an untrusted workspace, git isn't run. Folders are listed by walking them and applying

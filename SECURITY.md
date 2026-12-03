@@ -36,14 +36,16 @@ unlocked machine.
 | Only Markdown, YAML and common image types are served                                                                                                                                                                                                 | Reading arbitrary files in scope                                               |
 | **Path guard, part 1 (spelling):** decode once; reject `..`, `.`, empty segments, NUL and control characters; on Windows also backslashes, `:` (drive letters, NTFS streams), device names and trailing dots or spaces                                | Encoded traversal such as `%2e%2e%2f` and `%252e`, Windows path tricks         |
 | **Path guard, part 2 (on disk):** resolve the real path of the root and the target; the target must be a regular file strictly inside the root                                                                                                        | Symlinks that point outside the folder                                         |
+| **Several folders in one preview:** the path must name one of the chosen folders (else the "outside" page, whether or not a file is there), and its real path must be inside one of them                                                              | The rest of the repository; symlinks from one chosen folder to elsewhere       |
 | Logs hold lifecycle events and error codes only; never file contents, paths or tokens                                                                                                                                                                 | Leaks through logs                                                             |
 
 The same path guard applies to the folder or file you open, every request and every
 rewritten link.
 
 **What the session URL unlocks.** A preview serves Markdown, YAML and images anywhere
-inside the folder it was opened on (for a single file: its workspace folder), including
-files git ignores, so that links to them work. The tree only lists what discovery finds,
+inside the folder it was opened on (for a single file: its workspace folder; for several
+folders: those folders only, not the folder that contains them), including files git
+ignores, so that links to them work. The tree only lists what discovery finds,
 but anyone who has the URL can request any such file in that scope. The URL never leaves
 your machine on its own (no referrer, no network calls), and it stops working when VS Code
 closes or you run **Stop All Previews**. Treat it like a password: don't paste it anywhere.

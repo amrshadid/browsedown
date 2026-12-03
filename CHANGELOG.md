@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Several folders in one view.** Select two or more folders in the Explorer and choose
+  **Open in Browser**, or right-click a folder and choose **Add to Browsedown Preview** to add
+  it to the preview you're reading, then reload. Read `docs/` next to an agent's ignored
+  notes folder in one tree, with links between them working. Each folder is listed as if you
+  opened it on its own, so an ignored folder shows its Markdown, and only the folders you
+  picked are served, not the rest of the repository. Pages you had open keep working after a
+  folder is added.
+- A short demo at the top of the README.
+
+### Changed
+
+- A link that points outside a folder preview now says how to add its folder.
+
 ## [1.0.0] - 2026-11-18
 
 First stable release, on the Visual Studio Marketplace and Open VSX. It has everything from

@@ -7,7 +7,9 @@
  *    rebinding, where a hostile page's own name is re-pointed at 127.0.0.1.
  * 3. Origin: when present, it must be this server's origin (403).
  * 4. Route and token: unknown routes and unknown tokens get the same 404.
- * 5. Files: both halves of the scope guard, then a file-type allowlist.
+ * 5. Files: both halves of the scope guard, then a file-type allowlist. A preview of
+ *    several folders (ADR 0010) also requires the path, and its real path, to be
+ *    inside one of them.
  *
  * Every response carries the security headers; pages get a fresh CSP nonce and
  * raw images a `sandbox` CSP. A page with a Mermaid diagram may also frame the
@@ -21,11 +23,14 @@ import type { AddressInfo } from 'node:net';
 import * as path from 'node:path';
 
 import {
+  checkDecodedPath,
   entryUrl,
   fileUrl,
   findRootReadme,
   indexUrl,
+  isInFolders,
   MERMAID_FRAME_PATH,
+  movedCandidates,
   missingUrl,
   parseRoute,
   renderIndexBody,
@@ -42,6 +47,7 @@ import {
 } from '../core';
 import { render } from '../render/markdown';
 import { renderYaml } from '../render/yaml';
+import { isInFolderReals } from './folders';
 import { pathFlavor, resolveRequestPath, resolveScopedFile } from './scopedFile';
 
 export interface ServerDeps {
@@ -350,7 +356,7 @@ export class PreviewServer {
         session.fresh = false;
       }
     }
-    const start = session.mode === 'folder' ? findRootReadme(session.files ?? []) : session.entry;
+    const start = session.mode === 'folder' ? startPage(session) : session.entry;
     return redirect(start === undefined ? indexUrl(session.token) : fileUrl(session.token, start));
   }
 
@@ -360,6 +366,22 @@ export class PreviewServer {
       return NOT_FOUND;
     }
     const relPath = request.scoped.path;
+    // Several folders (ADR 0010): the spelling must name one of them, whatever is on
+    // disk, and the real path must lead into one of them (a symlink out is refused).
+    const inFolders = isInFolders(session.folders, relPath, caseInsensitive());
+    const real =
+      request.real !== undefined && isInFolderReals(session.folders, request.real)
+        ? request.real
+        : undefined;
+    if (!inFolders || real === undefined) {
+      const moved = await this.movedTo(session, relPath);
+      if (moved !== undefined) {
+        return redirect(fileUrl(session.token, moved));
+      }
+    }
+    if (!inFolders) {
+      return this.missing(session, relPath, 'outside');
+    }
     const extension = path.posix.extname(relPath).toLowerCase();
     const imageType = IMAGE_TYPES[extension];
     const isMarkdown = extension === '.md' || extension === '.markdown';
@@ -371,18 +393,18 @@ export class PreviewServer {
         ? this.missing(session, relPath, 'missing')
         : redirect(fileUrl(session.token, readme));
     }
-    if (request.real === undefined) {
+    if (real === undefined) {
       return this.missing(session, relPath, 'missing');
     }
     // After both halves of the scope guard, on the real path: a symlink into a
     // hidden folder is refused too. Images included.
-    if (this.deps.isHidden?.(request.real) === true) {
+    if (this.deps.isHidden?.(real) === true) {
       return this.missing(session, relPath, 'hidden');
     }
     if (imageType !== undefined) {
-      return { status: 200, type: imageType, body: await readFile(request.real), csp: CSP_IMAGE };
+      return { status: 200, type: imageType, body: await readFile(real), csp: CSP_IMAGE };
     }
-    const source = await readFile(request.real, 'utf8');
+    const source = await readFile(real, 'utf8');
     if (isYaml) {
       return this.page(session, {
         currentPath: relPath,
@@ -405,8 +427,30 @@ export class PreviewServer {
     for (const name of README_NAMES) {
       const segments = [...folder.segments, name];
       const candidate = { segments, path: segments.join('/') };
-      if ((await resolveScopedFile(session.scopeRoot, candidate)) !== undefined) {
+      const real = await resolveScopedFile(session.scopeRoot, candidate);
+      if (real !== undefined && isInFolderReals(session.folders, real)) {
         return candidate.path;
+      }
+    }
+    return undefined;
+  }
+
+  /**
+   * After a folder was added and the base moved up (ADR 0010 §6), an old URL's new
+   * path: it must be in the folders and lead to a file, or to a folder with a README.
+   */
+  private async movedTo(session: Session, relPath: string): Promise<string | undefined> {
+    for (const candidate of movedCandidates(session.movedFrom, relPath)) {
+      const check = checkDecodedPath(candidate, pathFlavor());
+      if (!check.ok || !isInFolders(session.folders, candidate, caseInsensitive())) {
+        continue;
+      }
+      const real = await resolveScopedFile(session.scopeRoot, check.value);
+      if (real !== undefined && isInFolderReals(session.folders, real)) {
+        return candidate;
+      }
+      if ((await this.folderReadme(session, check.value)) !== undefined) {
+        return candidate;
       }
     }
     return undefined;
@@ -417,7 +461,9 @@ export class PreviewServer {
     const target = resolveLink(fromPath, url, pathFlavor());
     switch (target.kind) {
       case 'local':
-        return fileUrl(session.token, target.path) + target.fragment;
+        return isInFolders(session.folders, target.path, caseInsensitive())
+          ? fileUrl(session.token, target.path) + target.fragment
+          : missingUrl(session.token, url, 'outside');
       case 'outside':
         return missingUrl(session.token, url, 'outside');
       default:
@@ -429,7 +475,13 @@ export class PreviewServer {
     const page = this.page(session, {
       currentPath: '',
       title: 'Link not available',
-      bodyHtml: renderMissingBody(ref, reason, session.scopeName),
+      bodyHtml: renderMissingBody(
+        ref,
+        reason,
+        session.scopeName,
+        session.folders?.map((folder) => folder.rel),
+        session.mode === 'folder' && session.includeIgnored === undefined,
+      ),
       headings: [],
     });
     return { ...page, status: 404 };
@@ -458,4 +510,30 @@ export class PreviewServer {
       csp: pageCsp(nonce, content.diagramFrame !== undefined),
     };
   }
+}
+
+/** Windows compares paths case-insensitively; the folder check must agree with the disk. */
+function caseInsensitive(): boolean {
+  return pathFlavor() === 'windows';
+}
+
+/**
+ * A folder preview's start page: the README at its root, or, with several folders
+ * (ADR 0010), the README of the first folder that has one. `undefined`: the index.
+ */
+function startPage(session: Session): string | undefined {
+  const files = session.files ?? [];
+  if (session.folders === undefined) {
+    return findRootReadme(files);
+  }
+  for (const { rel } of session.folders) {
+    const prefix = `${rel}/`;
+    const readme = findRootReadme(
+      files.filter((file) => file.startsWith(prefix)).map((file) => file.slice(prefix.length)),
+    );
+    if (readme !== undefined) {
+      return prefix + readme;
+    }
+  }
+  return undefined;
 }

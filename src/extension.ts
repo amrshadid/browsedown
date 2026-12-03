@@ -3,17 +3,26 @@ import * as path from 'node:path';
 
 import * as vscode from 'vscode';
 
-import { createPreview, PreviewError } from './adapters/command';
-import { discoverDocs } from './adapters/discovery';
+import {
+  addToPreview,
+  createFoldersPreview,
+  createPreview,
+  PreviewError,
+} from './adapters/command';
+import { discoverSession } from './adapters/discovery';
 import { DocsView, type DocsItem, type DocsRoot } from './adapters/docsView';
 import { HiddenPaths } from './adapters/hidden';
 import { errorCode, PreviewServer, tokensEqual } from './adapters/server';
-import { applyDiscovery, SessionStore } from './core';
+import { applyDiscovery, SessionStore, type Session } from './core';
 
 /** What `activate` returns; used by the integration tests, not a public contract. */
 interface BrowsedownApi {
   /** Creates a preview session and returns its URL without opening a browser. */
   readonly createPreview: (target: vscode.Uri) => Promise<string>;
+  /** One preview of several folders (ADR 0010), as an Explorer multi-select opens. */
+  readonly createFoldersPreview: (targets: readonly vscode.Uri[]) => Promise<string>;
+  /** Adds `folder` to the open preview at `previewUrl`; returns `added`, `already` or `no-base`. */
+  readonly addToPreview: (previewUrl: string, folder: vscode.Uri) => Promise<string>;
   /** The Docs view's list for the first workspace folder, scope-relative. */
   readonly docsFiles: () => Promise<readonly string[]>;
   /** The URL of the Docs view's "all docs" preview of the first workspace folder. */
@@ -48,7 +57,7 @@ export function activate(context: vscode.ExtensionContext): BrowsedownApi {
     rediscover: async (session) => {
       applyDiscovery(
         session,
-        await discoverDocs(session.scopeRoot, {
+        await discoverSession(session, {
           trusted: vscode.workspace.isTrusted,
           includeIgnored: session.includeIgnored === true,
           isHidden,
@@ -73,6 +82,15 @@ export function activate(context: vscode.ExtensionContext): BrowsedownApi {
   };
   const api: BrowsedownApi = {
     createPreview: (target) => createPreview(previewDeps, target),
+    createFoldersPreview: (targets) => createFoldersPreview(previewDeps, targets),
+    addToPreview: async (previewUrl, folder) => {
+      const token = /\/s\/([^/]+)\//.exec(previewUrl)?.[1] ?? '';
+      const session = sessions.find(token);
+      if (session === undefined) {
+        throw new PreviewError('That preview is no longer open.');
+      }
+      return addToPreview(previewDeps, session, folder);
+    },
     docsFiles: async () => (await firstRoot()).result.files,
     docsPreview: async (doc) => docs.previewUrl(await firstRoot(), doc),
     // A file in a workspace folder opens in that folder's "all docs" preview, with the
@@ -161,6 +179,57 @@ export function activate(context: vscode.ExtensionContext): BrowsedownApi {
     docs.refresh();
   };
 
+  /**
+   * Right-click previews of folders, which a folder can be added to (ADR 0010).
+   * The Docs view's whole-workspace previews are left out.
+   */
+  const addableSessions = (): Session[] =>
+    sessions.all().filter((s) => s.mode === 'folder' && s.includeIgnored === undefined);
+
+  /** Adds `folder` to an open preview: the only one, or one the reader picks; none opens it. */
+  const addFolderToPreview = async (folder: vscode.Uri): Promise<void> => {
+    const open = addableSessions();
+    if (open.length === 0) {
+      void vscode.window.showInformationMessage(
+        'No folder preview is open, so Browsedown opened this folder on its own.',
+      );
+      await openInBrowser(() => api.createPreview(folder));
+      return;
+    }
+    let session = open.length === 1 ? open[0] : undefined;
+    if (session === undefined) {
+      const picked = await vscode.window.showQuickPick(
+        [...open].reverse().map((s) => ({
+          label: (s.folders?.map((f) => f.rel) ?? [s.scopeName]).join(' + '),
+          description: s.scopeRoot,
+          session: s,
+        })),
+        { placeHolder: 'Which open preview should this folder join?' },
+      );
+      session = picked?.session;
+    }
+    if (session === undefined) {
+      return;
+    }
+    const name = path.basename(folder.fsPath);
+    try {
+      const result = await addToPreview(previewDeps, session, folder);
+      const message = {
+        added: `Added "${name}" to the preview. Reload the page in your browser to see it.`,
+        already: `"${name}" is already in that preview.`,
+        'no-base': `"${name}" is on a different drive, so it can't join that preview.`,
+      }[result];
+      void vscode.window.showInformationMessage(message);
+    } catch (error) {
+      log(`A folder could not be added to a preview (${errorCode(error)}).`);
+      void vscode.window.showErrorMessage(
+        error instanceof PreviewError
+          ? error.message
+          : 'Browsedown could not add this folder. See the Browsedown output for details.',
+      );
+    }
+  };
+
   /** "Open all": the item's workspace folder, the only one, or one the reader picks. */
   const pickRoot = async (item?: DocsItem): Promise<DocsRoot | undefined> => {
     if (item?.kind === 'workspace' || item?.kind === 'folder' || item?.kind === 'doc') {
@@ -183,7 +252,21 @@ export function activate(context: vscode.ExtensionContext): BrowsedownApi {
     vscode.commands.registerCommand(
       'browsedown.openInBrowser',
       async (uri?: vscode.Uri, selected?: vscode.Uri[]) => {
-        // Multi-select passes every item; the first one wins.
+        // Two or more folders selected: one preview of those folders (ADR 0010).
+        const folders = await foldersIn(selected ?? []);
+        if (folders.length >= 2) {
+          const allowed: vscode.Uri[] = [];
+          for (const folder of folders) {
+            if (await allowHidden(folder)) {
+              allowed.push(folder);
+            }
+          }
+          if (allowed.length > 0) {
+            await openInBrowser(() => api.createFoldersPreview(allowed));
+          }
+          return;
+        }
+        // Otherwise the first selected item, as before.
         const target = selected?.[0] ?? uri ?? vscode.window.activeTextEditor?.document.uri;
         if (target === undefined) {
           void vscode.window.showInformationMessage(
@@ -193,6 +276,24 @@ export function activate(context: vscode.ExtensionContext): BrowsedownApi {
         }
         if (await allowHidden(target)) {
           await openInBrowser(() => api.createPreview(target));
+        }
+      },
+    ),
+    vscode.commands.registerCommand(
+      'browsedown.addToPreview',
+      async (item?: DocsItem | vscode.Uri, selected?: vscode.Uri[]) => {
+        let targets: vscode.Uri[] = [];
+        if (selected !== undefined && selected.length > 0) {
+          targets = await foldersIn(selected);
+        } else if (item instanceof vscode.Uri) {
+          targets = [item];
+        } else if (item?.kind === 'folder') {
+          targets = [vscode.Uri.file(path.join(item.root.realRoot, ...item.node.path.split('/')))];
+        }
+        for (const target of targets) {
+          if (await allowHidden(target)) {
+            await addFolderToPreview(target);
+          }
         }
       },
     ),
@@ -312,4 +413,21 @@ export function activate(context: vscode.ExtensionContext): BrowsedownApi {
     }),
   );
   return api;
+}
+
+/** The folders among `uris` (local ones only), in order. */
+async function foldersIn(uris: readonly vscode.Uri[]): Promise<vscode.Uri[]> {
+  const checks = await Promise.all(
+    uris.map(async (uri) => {
+      if (uri.scheme !== 'file') {
+        return false;
+      }
+      const info = await vscode.workspace.fs.stat(uri).then(
+        (stat) => stat,
+        () => undefined,
+      );
+      return info !== undefined && (info.type & vscode.FileType.Directory) !== 0;
+    }),
+  );
+  return uris.filter((_, i) => checks[i] === true);
 }
