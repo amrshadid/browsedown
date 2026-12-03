@@ -47,5 +47,10 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    groups:
+      # CodeQL's init and analyze steps must run the same version. Separate PRs
+      # each fail on their own, so they always move together.
+      codeql:
+        patterns: ['github/codeql-action*']
     commit-message:
       prefix: ci

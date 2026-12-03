@@ -50,7 +50,14 @@ jobs:
 
       - run: npm run check
       - run: xvfb-run -a npm run test:integration
-      - run: npm run package
+      # 0.x versions are pilot builds. The flag must be set when packaging too:
+      # `vsce publish --pre-release` rejects a VSIX packaged without it.
+      - name: Package
+        run: |
+          case "${GITHUB_REF_NAME}" in
+            v0.*) npm run package -- --pre-release ;;
+            *) npm run package ;;
+          esac
 
       # One folder, so the artifact keeps both files at its top level.
       - name: Stage the VSIX and the notes
