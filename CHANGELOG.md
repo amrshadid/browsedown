@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-04
+
 ### Fixed
 
 - **Add to Browsedown Preview works with every folder preview.** A preview opened from the
@@ -128,7 +130,8 @@ First pilot pre-release.
   No remote images, no network calls, no telemetry. Read-only.
 - Logs hold lifecycle events and error codes only: no paths, tokens or file contents.
 
-[Unreleased]: https://github.com/amrshadid/browsedown/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/amrshadid/browsedown/compare/v1.1.1...HEAD
+[1.1.1]: https://github.com/amrshadid/browsedown/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/amrshadid/browsedown/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/amrshadid/browsedown/compare/v0.4.0...v1.0.0
 [0.4.0]: https://github.com/amrshadid/browsedown/compare/v0.3.0...v0.4.0
