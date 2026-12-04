@@ -64,7 +64,16 @@ export function addFolder(
 ): AddResult {
   const current = session.folders?.map((folder) => folder.real) ?? [session.scopeRoot];
   if (current.some((folder) => covers(folder, real, platform))) {
-    return 'already';
+    // Already served, but maybe not listed (an ignored folder): list it as if opened alone.
+    const extra = session.extra ?? [];
+    const listed =
+      current.some((folder) => same(folder, real, platform)) ||
+      extra.some((folder) => covers(folder, real, platform));
+    if (listed) {
+      return 'already';
+    }
+    session.extra = [...(session.extra ?? []), real];
+    return 'added';
   }
   const layout = layoutFolders([...current, real], platform);
   if (layout === undefined) {

@@ -229,6 +229,22 @@ suite('previews over HTTP', () => {
     assert.equal(old.location, `${new URL(base).pathname}/f/${normalFolder.root}/${firstDoc}`);
   });
 
+  test('Add to Browsedown Preview: an ignored folder inside an open repository preview gets listed', async () => {
+    const { ignoredFolder } = IGNORE_TABLE;
+    const entry = await api.createPreview(vscode.Uri.file(repo.root));
+    const before = (await treeOf(entry)).files;
+    // Only its force-added (tracked) files show before; its ignored notes don't.
+    const ignoredNote = `${ignoredFolder.root}/notes.md`;
+    assert.ok((ignoredFolder.listed as readonly string[]).includes(ignoredNote));
+    assert.ok(!before.includes(ignoredNote), 'ignored: not listed');
+    assert.equal(await api.addToPreview(entry, at(ignoredFolder.root)), 'added');
+    const after = (await treeOf(entry)).files;
+    for (const file of ignoredFolder.listed) {
+      assert.ok(after.includes(file), file);
+    }
+    assert.ok(after.length > before.length);
+  });
+
   test('Stop All Previews closes the server', async () => {
     const entry = await api.createPreview(at('docs'));
     await vscode.commands.executeCommand('browsedown.stopAll');

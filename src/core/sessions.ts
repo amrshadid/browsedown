@@ -29,6 +29,11 @@ export interface Session {
   folders?: readonly SessionFolder[];
   /** Earlier bases, as prefixes relative to `scopeRoot`: old URLs redirect to their new place. */
   movedFrom?: readonly string[];
+  /**
+   * Real paths of folders added inside what the session already serves (ADR 0010):
+   * listed as if opened alone, so an ignored folder such as an agent's notes shows.
+   */
+  extra?: readonly string[];
   /** Scope-relative path of the start page, or `undefined` for the generated index. */
   readonly entry: string | undefined;
   /** Folder mode: the discovered Markdown files and their tree. File mode: none. */

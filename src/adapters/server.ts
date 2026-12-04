@@ -480,7 +480,7 @@ export class PreviewServer {
         reason,
         session.scopeName,
         session.folders?.map((folder) => folder.rel),
-        session.mode === 'folder' && session.includeIgnored === undefined,
+        session.mode === 'folder',
       ),
       headings: [],
     });

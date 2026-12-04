@@ -140,15 +140,27 @@ export async function discoverSession(
   session: Session,
   options: DocsOptions,
 ): Promise<DiscoveryResult> {
-  const folders = session.folders;
-  if (folders === undefined) {
-    return discoverDocs(session.scopeRoot, options);
-  }
-  const results = await Promise.all(folders.map((folder) => discoverFolder(folder.real, options)));
-  return {
-    files: results.flatMap((result, i) =>
-      result.files.map((file) => `${folders[i]?.rel ?? ''}/${file}`),
+  const folders = session.folders ?? [{ rel: '', real: session.scopeRoot }];
+  const extra = (session.extra ?? []).map((real) => ({
+    rel: path.relative(session.scopeRoot, real).split(path.sep).join('/'),
+    real,
+  }));
+  const results = await Promise.all([
+    ...folders.map((folder) =>
+      session.folders === undefined
+        ? discoverDocs(folder.real, options)
+        : discoverFolder(folder.real, options),
     ),
+    // Folders added inside what is served: listed as if opened alone (ignored ones too).
+    ...extra.map((folder) => discoverFolder(folder.real, options)),
+  ]);
+  const prefixes = [...folders, ...extra].map(({ rel }) => (rel === '' ? '' : `${rel}/`));
+  return {
+    files: [
+      ...new Set(
+        results.flatMap((result, i) => result.files.map((file) => `${prefixes[i] ?? ''}${file}`)),
+      ),
+    ],
     discovery: results.every((result) => result.discovery === 'git') ? 'git' : 'walk',
     truncated: results.some((result) => result.truncated),
   };
