@@ -103,12 +103,21 @@ describe('addFolder', () => {
     expect(s.folders?.map((f) => f.rel)).toEqual(['repo/docs', 'repo/.notes', 'other']);
   });
 
-  it('does nothing for a folder already served, or inside one', () => {
+  it('does nothing for a folder already chosen', () => {
     const s = session('/repo/docs');
     expect(addFolder(s, '/repo/docs', 'linux')).toBe('already');
-    expect(addFolder(s, '/repo/docs/sub', 'linux')).toBe('already');
     expect(s.folders).toBeUndefined();
-    expect(s.scopeRoot).toBe('/repo/docs');
+    expect(s.extra).toBeUndefined();
+  });
+
+  it('lists a folder inside what is served (an ignored one), keeping the base', () => {
+    const s = session('/repo'); // A whole-workspace preview, like the Browsedown view's.
+    expect(addFolder(s, '/repo/.notes', 'linux')).toBe('added');
+    expect(s.scopeRoot).toBe('/repo');
+    expect(s.folders).toBeUndefined();
+    expect(s.extra).toEqual(['/repo/.notes']);
+    expect(addFolder(s, '/repo/.notes', 'linux')).toBe('already');
+    expect(addFolder(s, '/repo/.notes/plans', 'linux')).toBe('already');
   });
 
   it('replaces a folder with its parent', () => {

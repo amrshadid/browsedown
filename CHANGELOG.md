@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Add to Browsedown Preview works with every folder preview.** A preview opened from the
+  Browsedown view or the editor's Open in Browser button can now take a folder too; before,
+  the folder went to another preview or a new tab.
+- **An ignored folder inside the preview is listed when you add it.** Adding an agent's
+  notes folder to a preview of the whole repository now shows its Markdown instead of saying
+  it is already there, whether git ignores it through `.gitignore`, the repository's
+  `.git/info/exclude`, or your global excludes file. The `.gitignore` files inside it still
+  apply.
+- The Browsedown view keeps the folders you added when its list refreshes.
+
 ## [1.1.0] - 2026-12-04
 
 ### Added

@@ -179,12 +179,8 @@ export function activate(context: vscode.ExtensionContext): BrowsedownApi {
     docs.refresh();
   };
 
-  /**
-   * Right-click previews of folders, which a folder can be added to (ADR 0010).
-   * The Docs view's whole-workspace previews are left out.
-   */
-  const addableSessions = (): Session[] =>
-    sessions.all().filter((s) => s.mode === 'folder' && s.includeIgnored === undefined);
+  /** Folder previews, which a folder can be added to (ADR 0010): right-click and Docs view ones. */
+  const addableSessions = (): Session[] => sessions.all().filter((s) => s.mode === 'folder');
 
   /** Adds `folder` to an open preview: the only one, or one the reader picks; none opens it. */
   const addFolderToPreview = async (folder: vscode.Uri): Promise<void> => {

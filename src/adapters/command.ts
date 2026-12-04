@@ -144,7 +144,7 @@ async function discover(deps: PreviewDeps, session: Session): Promise<void> {
     session,
     await discoverSession(session, {
       trusted: vscode.workspace.isTrusted,
-      includeIgnored: false,
+      includeIgnored: session.includeIgnored === true,
       ...(deps.isHidden === undefined ? {} : { isHidden: deps.isHidden }),
     }),
   );

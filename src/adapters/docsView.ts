@@ -32,7 +32,7 @@ import {
 import { canonicalPath } from './gitIgnore';
 import { folderSession } from './command';
 import { isStrictlyInside } from './scopedFile';
-import { discoverDocs } from './discovery';
+import { discoverDocs, discoverSession } from './discovery';
 import type { HiddenPaths } from './hidden';
 import type { PreviewServer } from './server';
 
@@ -245,7 +245,18 @@ export class DocsView implements vscode.TreeDataProvider<DocsItem>, vscode.Dispo
         // An open preview of this folder shows the new list on its next page.
         const session = this.existingSession(root, includeIgnored);
         if (session !== undefined) {
-          applyDiscovery(session, result);
+          // A preview that folders were added to (ADR 0010) keeps them: rediscover it whole.
+          const grown = session.folders !== undefined || session.extra !== undefined;
+          applyDiscovery(
+            session,
+            grown
+              ? await discoverSession(session, {
+                  trusted: vscode.workspace.isTrusted,
+                  includeIgnored,
+                  isHidden: (real) => this.deps.hidden.isHidden(real),
+                })
+              : result,
+          );
         }
       } catch {
         this.deps.log('A workspace folder could not be listed.');
