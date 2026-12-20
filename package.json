@@ -358,7 +358,7 @@
   },
   "dependencies": {
     "github-markdown-css": "5.9.0",
-    "ignore": "7.0.17",
+    "ignore": "7.0.18",
     "lowlight": "3.3.0",
     "mermaid": "12.4.0",
     "rehype-highlight": "7.0.2",
